@@ -57,6 +57,11 @@ The taste playlist is optional. Without one (`TASTE_PLAYLIST` unset), `taste/` h
 - `taste/Listening.md` — what is actually played: Spotify's top artists and tracks over the
   last 4 weeks, 6 months and year, and the last 50 plays. The taste playlist says what
   was saved; this says what is on repeat right now.
+- `taste/Plays.md` — every play from the last 30 days by **source**: picked (album, artist,
+  Liked Songs), Ari's own playlists, smart-shuffle/autoplay inserts, Spotify-made mixes. Built
+  by `stats/playlog.py poll`, which a box timer runs hourly (`scripts/playlog-poll.sh`; raw log
+  `stats/data/plays.jsonl`, untracked). Deliberate plays and "on repeat" say more than
+  algorithm plays; algorithm tracks Ari keeps playing but hasn't saved are leads.
 - `taste/Hits.md` — for each playlist made here, which tracks the user later added to
   the taste playlist. Hits are the best evidence of which kinds of suggestion land, so favour
   more like them. "Not picked up" is weak evidence; it is not a removal.
@@ -92,14 +97,15 @@ released recently, search the web. `similar` and `tag` need `LASTFM_API_KEY` in
 ## Mix playlists (rebuilt from the taste playlist)
 
 `python3 spotify-tool/app.py mix <name>` rebuilds a playlist from the taste playlist itself,
-instead of from a curated `Playlist.txt`: mostly tracks added in the last four months or on
-repeat in the last four weeks, weighted by how fresh and how played they are, plus ~30% old
+instead of from a curated `Playlist.txt`: every track added in the last 30 days, then more
+added in the last four months or on repeat in the last four weeks, weighted by how fresh and
+how played they are, plus ~20% old
 favourites (Spotify's long-term top tracks, older tracks by artists still in favour), rotated
-week to week, shuffled so no artist plays twice in a row. `--dry` previews; `--size`,
+day to day, shuffled so no artist plays twice in a row. `--dry` previews; `--size`,
 `--old-share`. It sets `"mix": true` in `playlist.json` (Hits.md skips those) and keeps
 `mix-state.json`: what it last pushed, and **tracks removed on Spotify, which stay out of
 later mixes**. `Playlist.txt` is overwritten each run, so don't hand-edit a mix.
-`scripts/weekly-mix.sh` rebuilds every mix playlist; a box timer runs it weekly (log
+`scripts/daily-mix.sh` rebuilds every mix playlist; a box timer runs it daily at 5 AM PT (Ari, 4901) (log
 `/var/log/playlist-mix.log`). First one: `everyday-mix` (Ari, 2026-11-27).
 
 ## Editing a playlist

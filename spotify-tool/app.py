@@ -22,7 +22,7 @@ Usage (run from anywhere; PLAYLIST is a directory name under playlists/):
                                     # which releases: album,single,compilation,appears_on)
   python3 app.py mix [PLAYLIST]     # Rebuild a mix from the taste playlist: recent,
                                     # much-played adds plus old favourites, shuffled
-                                    # (--size 80, --old-share 0.3, --dry)
+                                    # (--size 80, --old-share 0.2, --dry)
   python3 app.py auth               # One-time OAuth login, saves token
   python3 app.py auth --print-url   # Headless: just print the login URL...
   python3 app.py auth REDIRECT_URL  # ...then paste the URL the browser was sent to
@@ -85,7 +85,8 @@ def _require_env(name):
 
 REDIRECT_URI = "http://127.0.0.1:8888/callback"
 SCOPES = ("playlist-read-private playlist-modify-public playlist-modify-private "
-          "user-top-read user-read-recently-played")
+          "user-top-read user-read-recently-played user-library-read "
+          "user-read-playback-state user-read-currently-playing")
 # What `taste` needs for taste/Listening.md; tokens from before these were added lack them.
 LISTENING_SCOPES = ("user-top-read", "user-read-recently-played")
 SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token"
@@ -1147,9 +1148,10 @@ def do_artist(name, groups="album,single", top_only=False):
 
 MIX_STATE_FILE = "mix-state.json"
 MIX_RECENT_DAYS = 120      # "Recently added" for the core of the mix
-MIX_RECENT_HALF_LIFE = 60  # How fast a recent add fades out of the core
+MIX_RECENT_HALF_LIFE = 30  # How fast a recent add fades out of the core
+MIX_NEWEST_DAYS = 30       # Everything added this recently is always in (Ari, 4903)
 MIX_OLD_DAYS = 180         # Old favourites are at least this old
-MIX_REPEAT_WEEKS = 3       # Old favourites picked this recently are mostly skipped
+MIX_REPEAT_DAYS = 7        # Old favourites picked in the last week are mostly skipped
 
 
 def _mix_key(artists, title):
@@ -1206,7 +1208,7 @@ def _spread_artists(tracks, rng):
     return tracks
 
 
-def do_mix(name, size=80, old_share=0.3, dry=False, seed=None):
+def do_mix(name, size=80, old_share=0.2, dry=False, seed=None):
     """Rebuild a mix playlist: recent, much-played adds plus a few old favourites, shuffled."""
     import random
     source = os.environ.get("TASTE_PLAYLIST")
@@ -1263,12 +1265,20 @@ def do_mix(name, size=80, old_share=0.3, dry=False, seed=None):
 
     def core_weight(it):
         fresh = 0.5 ** (it["age"] / MIX_RECENT_HALF_LIFE) if it["age"] is not None else 0
-        return 0.3 + fresh + 2 * it["short"] + it["medium"] + 0.3 * min(it["recent"], 3)
-    core = _weighted_sample(core_pool, lambda it: core_weight(it) ** 2, size - n_old, rng)
+        return 0.3 + 3 * fresh + 2 * it["short"] + it["medium"] + 0.3 * min(it["recent"], 3)
+    # The newest discoveries are always in, like playing the taste playlist from the top
+    # (Ari, 4903: "obsessed with my latest music discoveries"); the rest is drawn by weight.
+    newest = sorted((it for it in core_pool if it["age"] is not None
+                     and it["age"] <= MIX_NEWEST_DAYS), key=lambda it: it["age"])
+    newest = newest[:size - n_old]
+    rest = [it for it in core_pool if it not in newest]
+    core = newest + _weighted_sample(rest, lambda it: core_weight(it) ** 2,
+                                     size - n_old - len(newest), rng)
 
     # Old favourites: long-loved tracks, plus older ones by artists still in favour.
     picked = {it["uri"] for it in core}
-    recent_old = {u for h in state["history"][-MIX_REPEAT_WEEKS:] for u in h.get("old", [])}
+    cutoff = (today - datetime.timedelta(days=MIX_REPEAT_DAYS)).isoformat()
+    recent_old = {u for h in state["history"] if h["date"] >= cutoff for u in h.get("old", [])}
     artist_score = collections.Counter()
     for it in items:
         if it["age"] is not None:
@@ -1314,7 +1324,7 @@ def do_mix(name, size=80, old_share=0.3, dry=False, seed=None):
 
     state["pushed"] = [{"uri": it["uri"], "line": it["line"]} for it in mix]
     state["history"] = (state["history"] + [{"date": today.isoformat(),
-                                             "old": sorted(old_uris)}])[-12:]
+                                             "old": sorted(old_uris)}])[-60:]
     _atomic_write(state_path, json.dumps(state, indent=1) + "\n")
     if not meta.get("mix"):
         meta["mix"] = True
@@ -1358,7 +1368,7 @@ def main():
     p = sub.add_parser("mix")
     p.add_argument("playlist", nargs="?")
     p.add_argument("--size", type=int, default=80)
-    p.add_argument("--old-share", type=float, default=0.3)
+    p.add_argument("--old-share", type=float, default=0.2)
     p.add_argument("--dry", action="store_true")
     p.add_argument("--seed")
     p = sub.add_parser("artist")
