@@ -104,7 +104,10 @@ favourites (Spotify's long-term top tracks, older tracks by artists still in fav
 day to day, shuffled so no artist plays twice in a row. `--dry` previews; `--size`,
 `--old-share`. It sets `"mix": true` in `playlist.json` (Hits.md skips those) and keeps
 `mix-state.json`: what it last pushed, and **tracks removed on Spotify, which stay out of
-later mixes**. `Playlist.txt` is overwritten each run, so don't hand-edit a mix.
+later mixes**. **Skips count against a track** (Ari, 4921), from `stats/playwatch.py`'s log: each
+net skip (1 in the mix, 0.5 elsewhere, minus 0.5 per listen to the end, fading over 21 days)
+halves its chance; a skipped newest track loses its guaranteed place; a net 3 sits it out.
+`Playlist.txt` is overwritten each run, so don't hand-edit a mix.
 `scripts/daily-mix.sh` rebuilds every mix playlist; a box timer runs it daily at 5 AM PT (Ari, 4901) (log
 `/var/log/playlist-mix.log`). First one: `everyday-mix` (Ari, 2026-11-27).
 

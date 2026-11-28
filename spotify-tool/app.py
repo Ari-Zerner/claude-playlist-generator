@@ -1151,6 +1151,8 @@ MIX_RECENT_DAYS = 120      # "Recently added" for the core of the mix
 MIX_RECENT_HALF_LIFE = 30  # How fast a recent add fades out of the core
 MIX_NEWEST_DAYS = 30       # Everything added this recently is always in (Ari, 4903)
 MIX_OLD_DAYS = 180         # Old favourites are at least this old
+MIX_SKIP_HALF_LIFE = 21    # A skip counts half as much after this many days
+MIX_SKIP_DROP = 3          # Net skip score at which a track sits out entirely
 MIX_REPEAT_DAYS = 7        # Old favourites picked in the last week are mostly skipped
 
 
@@ -1253,6 +1255,11 @@ def do_mix(name, size=80, old_share=0.2, dry=False, seed=None):
         items.append({**it, "key": key, "age": age})
 
     plays = _play_scores()
+    skips = _skip_scores(meta.get("spotify_id"), today)
+    benched = [it for it in items if skips[it["uri"]] >= MIX_SKIP_DROP]
+    items = [it for it in items if skips[it["uri"]] < MIX_SKIP_DROP]
+    for it in benched:
+        print(f"Skipped a lot lately, sitting out: {it['line']}")
     for it in items:
         p = plays.get(it["key"], {})
         it["short"], it["medium"], it["long"] = p.get("short", 0), p.get("medium", 0), p.get("long", 0)
@@ -1268,11 +1275,15 @@ def do_mix(name, size=80, old_share=0.2, dry=False, seed=None):
         return 0.3 + 3 * fresh + 2 * it["short"] + it["medium"] + 0.3 * min(it["recent"], 3)
     # The newest discoveries are always in, like playing the taste playlist from the top
     # (Ari, 4903: "obsessed with my latest music discoveries"); the rest is drawn by weight.
+    # A newest track skipped (net) loses its guaranteed place and is drawn like the rest.
     newest = sorted((it for it in core_pool if it["age"] is not None
-                     and it["age"] <= MIX_NEWEST_DAYS), key=lambda it: it["age"])
+                     and it["age"] <= MIX_NEWEST_DAYS and skips[it["uri"]] < 1),
+                    key=lambda it: it["age"])
     newest = newest[:size - n_old]
     rest = [it for it in core_pool if it not in newest]
-    core = newest + _weighted_sample(rest, lambda it: core_weight(it) ** 2,
+    def skip_factor(it):
+        return 0.5 ** skips[it["uri"]]
+    core = newest + _weighted_sample(rest, lambda it: core_weight(it) ** 2 * skip_factor(it),
                                      size - n_old - len(newest), rng)
 
     # Old favourites: long-loved tracks, plus older ones by artists still in favour.
@@ -1291,7 +1302,7 @@ def do_mix(name, size=80, old_share=0.2, dry=False, seed=None):
     def old_weight(it):
         w = (0.5 + 3 * it["long"] + 2 * it["medium"]
              + 2 * max((artist_score[a] for a in it["artists"]), default=0) / top_artist)
-        return w * (0.1 if it["uri"] in recent_old else 1)
+        return w * (0.1 if it["uri"] in recent_old else 1) * skip_factor(it)
     old = _weighted_sample(old_pool, old_weight, n_old, rng)
 
     mix = _spread_artists(core + old, rng)
@@ -1330,6 +1341,28 @@ def do_mix(name, size=80, old_share=0.2, dry=False, seed=None):
         meta["mix"] = True
         write_meta(pdir, meta)
     print(f"\nPushed {len(uris)} tracks to {read_meta(pdir)['spotify_url']}")
+
+
+def _skip_scores(mix_id, today):
+    """{uri: net skip score} from stats/playwatch.py's log (Ari, 4921: "pay attention to what I
+    skip on the mix"). A skip in this mix counts 1, elsewhere 0.5; a listen to the end takes
+    0.5 off; all of it fades with MIX_SKIP_HALF_LIFE. Empty if the watcher has no log."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "stats", "data",
+                        "playwatch.jsonl")
+    scores = collections.Counter()
+    if not os.path.exists(path):
+        return scores
+    with open(path) as f:
+        for l in f:
+            try:
+                row = json.loads(l)
+                age = (today - datetime.date.fromisoformat(row["started"][:10])).days
+            except (ValueError, KeyError):
+                continue
+            here = row.get("context") == f"spotify:playlist:{mix_id}"
+            w = 0.5 ** (age / MIX_SKIP_HALF_LIFE)
+            scores[row["uri"]] += w * ((1 if here else 0.5) if row.get("skipped") else -0.5)
+    return collections.Counter({u: v for u, v in scores.items() if v > 0})
 
 
 def _split_raw(line):
