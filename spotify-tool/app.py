@@ -1149,7 +1149,7 @@ def do_artist(name, groups="album,single", top_only=False):
 MIX_STATE_FILE = "mix-state.json"
 MIX_RECENT_DAYS = 120      # "Recently added" for the core of the mix
 MIX_RECENT_HALF_LIFE = 30  # How fast a recent add fades out of the core
-MIX_NEWEST_DAYS = 30       # Everything added this recently is always in (Ari, 4903)
+MIX_NEWEST_DAYS = 30       # Everything added this recently is always in
 MIX_OLD_DAYS = 180         # Old favourites are at least this old
 MIX_SKIP_HALF_LIFE = 21    # A skip counts half as much after this many days
 MIX_SKIP_DROP = 3          # Net skip score at which a track sits out entirely
@@ -1274,7 +1274,7 @@ def do_mix(name, size=80, old_share=0.2, dry=False, seed=None):
         fresh = 0.5 ** (it["age"] / MIX_RECENT_HALF_LIFE) if it["age"] is not None else 0
         return 0.3 + 3 * fresh + 2 * it["short"] + it["medium"] + 0.3 * min(it["recent"], 3)
     # The newest discoveries are always in, like playing the taste playlist from the top
-    # (Ari, 4903: "obsessed with my latest music discoveries"); the rest is drawn by weight.
+    # (newest discoveries on repeat); the rest is drawn by weight.
     # A newest track skipped (net) loses its guaranteed place and is drawn like the rest.
     newest = sorted((it for it in core_pool if it["age"] is not None
                      and it["age"] <= MIX_NEWEST_DAYS and skips[it["uri"]] < 1),
@@ -1344,9 +1344,8 @@ def do_mix(name, size=80, old_share=0.2, dry=False, seed=None):
 
 
 def _skip_scores(mix_id, today):
-    """{uri: net skip score} from stats/playwatch.py's log (Ari, 4921: "pay attention to what I
-    skip on the mix"). A skip in this mix counts 1, elsewhere 0.5; a listen to the end takes
-    0.5 off; all of it fades with MIX_SKIP_HALF_LIFE. Empty if the watcher has no log."""
+    """{uri: net skip score} from stats/playwatch.py's log. A skip in this mix counts 1,
+    elsewhere 0.5; a listen to the end takes 0.5 off; all of it fades with MIX_SKIP_HALF_LIFE. Empty if the watcher has no log."""
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "stats", "data",
                         "playwatch.jsonl")
     scores = collections.Counter()

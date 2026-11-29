@@ -58,10 +58,10 @@ The taste playlist is optional. Without one (`TASTE_PLAYLIST` unset), `taste/` h
   last 4 weeks, 6 months and year, and the last 50 plays. The taste playlist says what
   was saved; this says what is on repeat right now.
 - `taste/Plays.md` — every play from the last 30 days by **source**: picked (album, artist,
-  Liked Songs), Ari's own playlists, smart-shuffle/autoplay inserts, Spotify-made mixes. Built
-  by `stats/playlog.py poll`, which a box timer runs hourly (`scripts/playlog-poll.sh`; raw log
-  `stats/data/plays.jsonl`, untracked). Deliberate plays and "on repeat" say more than
-  algorithm plays; algorithm tracks Ari keeps playing but hasn't saved are leads.
+  Liked Songs), the user's own playlists, smart-shuffle/autoplay inserts, Spotify-made mixes. Built
+  by `stats/playlog.py poll`, run hourly where it is scheduled (raw log `stats/data/plays.jsonl`,
+  untracked). Deliberate plays and "on repeat" say more than
+  algorithm plays; algorithm tracks the user keeps playing but hasn't saved are leads.
 - `taste/Hits.md` — for each playlist made here, which tracks the user later added to
   the taste playlist. Hits are the best evidence of which kinds of suggestion land, so favour
   more like them. "Not picked up" is weak evidence; it is not a removal.
@@ -104,12 +104,12 @@ favourites (Spotify's long-term top tracks, older tracks by artists still in fav
 day to day, shuffled so no artist plays twice in a row. `--dry` previews; `--size`,
 `--old-share`. It sets `"mix": true` in `playlist.json` (Hits.md skips those) and keeps
 `mix-state.json`: what it last pushed, and **tracks removed on Spotify, which stay out of
-later mixes**. **Skips count against a track** (Ari, 4921), from `stats/playwatch.py`'s log: each
+later mixes**. **Skips count against a track**, from `stats/playwatch.py`'s log: each
 net skip (1 in the mix, 0.5 elsewhere, minus 0.5 per listen to the end, fading over 21 days)
 halves its chance; a skipped newest track loses its guaranteed place; a net 3 sits it out.
 `Playlist.txt` is overwritten each run, so don't hand-edit a mix.
-`scripts/daily-mix.sh` rebuilds every mix playlist; a box timer runs it daily at 5 AM PT (Ari, 4901) (log
-`/var/log/playlist-mix.log`). First one: `everyday-mix` (Ari, 2026-11-27).
+Run `mix` daily (cron or a timer) for a self-refreshing mix. If `scripts/BOX.md` exists, it
+says how this checkout schedules its jobs.
 
 ## Editing a playlist
 
@@ -128,8 +128,7 @@ halves its chance; a skipped newest track loses its guaranteed place; a net 3 si
 
 ## Curation rules
 - **Each playlist stands on its own.** Pick songs for this playlist's brief only; never leave a
-  song out because it is in another playlist (Ari, 2026-11-25: "Playlists are independent of
-  each other"). The removals rule below is per playlist.
+  song out because it is in another playlist. The removals rule below is per playlist.
 - **Never re-add a song the user has removed.** Removals are deliberate taste decisions.
   Before adding any song, check it against both the current `Playlist.txt` AND
   `Playlist_before_edits.txt`, and `git log -p` on the playlist file where it is tracked. If a
