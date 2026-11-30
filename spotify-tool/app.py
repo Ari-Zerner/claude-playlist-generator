@@ -1149,7 +1149,7 @@ def do_artist(name, groups="album,single", top_only=False):
 MIX_STATE_FILE = "mix-state.json"
 MIX_RECENT_DAYS = 90       # "Recently added" for the core of the mix
 MIX_RECENT_HALF_LIFE = 14  # How fast a recent add fades out of the core
-MIX_NEWEST_DAYS = 45       # Everything added this recently is always in
+MIX_NEWEST_DAYS = 21       # Everything added this recently is always in
 MIX_OLD_DAYS = 180         # Old favourites are at least this old
 MIX_SKIP_HALF_LIFE = 21    # A skip counts half as much after this many days
 MIX_SKIP_DROP = 3          # Net skip score at which a track sits out entirely

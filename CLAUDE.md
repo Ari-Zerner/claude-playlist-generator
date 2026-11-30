@@ -97,7 +97,7 @@ released recently, search the web. `similar` and `tag` need `LASTFM_API_KEY` in
 ## Mix playlists (rebuilt from the taste playlist)
 
 `python3 spotify-tool/app.py mix <name>` rebuilds a playlist from the taste playlist itself,
-instead of from a curated `Playlist.txt`: every track added in the last 45 days, then more
+instead of from a curated `Playlist.txt`: every track added in the last 21 days, then more
 added in the last three months or on repeat in the last four weeks, weighted by how fresh (half-life 14 days) and
 how played they are, plus ~10% old
 favourites (Spotify's long-term top tracks, older tracks by artists still in favour), rotated
