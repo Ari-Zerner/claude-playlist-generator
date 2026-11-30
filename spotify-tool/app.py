@@ -22,7 +22,7 @@ Usage (run from anywhere; PLAYLIST is a directory name under playlists/):
                                     # which releases: album,single,compilation,appears_on)
   python3 app.py mix [PLAYLIST]     # Rebuild a mix from the taste playlist: recent,
                                     # much-played adds plus old favourites, shuffled
-                                    # (--size 80, --old-share 0.2, --dry)
+                                    # (--size 80, --old-share 0.1, --dry)
   python3 app.py auth               # One-time OAuth login, saves token
   python3 app.py auth --print-url   # Headless: just print the login URL...
   python3 app.py auth REDIRECT_URL  # ...then paste the URL the browser was sent to
@@ -1147,9 +1147,9 @@ def do_artist(name, groups="album,single", top_only=False):
 # --------------- Mix: a playlist drawn from the taste playlist itself ---------------
 
 MIX_STATE_FILE = "mix-state.json"
-MIX_RECENT_DAYS = 120      # "Recently added" for the core of the mix
-MIX_RECENT_HALF_LIFE = 30  # How fast a recent add fades out of the core
-MIX_NEWEST_DAYS = 30       # Everything added this recently is always in
+MIX_RECENT_DAYS = 90       # "Recently added" for the core of the mix
+MIX_RECENT_HALF_LIFE = 14  # How fast a recent add fades out of the core
+MIX_NEWEST_DAYS = 45       # Everything added this recently is always in
 MIX_OLD_DAYS = 180         # Old favourites are at least this old
 MIX_SKIP_HALF_LIFE = 21    # A skip counts half as much after this many days
 MIX_SKIP_DROP = 3          # Net skip score at which a track sits out entirely
@@ -1210,7 +1210,7 @@ def _spread_artists(tracks, rng):
     return tracks
 
 
-def do_mix(name, size=80, old_share=0.2, dry=False, seed=None):
+def do_mix(name, size=80, old_share=0.1, dry=False, seed=None):
     """Rebuild a mix playlist: recent, much-played adds plus a few old favourites, shuffled."""
     import random
     source = os.environ.get("TASTE_PLAYLIST")
@@ -1272,7 +1272,7 @@ def do_mix(name, size=80, old_share=0.2, dry=False, seed=None):
 
     def core_weight(it):
         fresh = 0.5 ** (it["age"] / MIX_RECENT_HALF_LIFE) if it["age"] is not None else 0
-        return 0.3 + 3 * fresh + 2 * it["short"] + it["medium"] + 0.3 * min(it["recent"], 3)
+        return 0.3 + 6 * fresh + 2 * it["short"] + it["medium"] + 0.3 * min(it["recent"], 3)
     # The newest discoveries are always in, like playing the taste playlist from the top
     # (newest discoveries on repeat); the rest is drawn by weight.
     # A newest track skipped (net) loses its guaranteed place and is drawn like the rest.
@@ -1400,7 +1400,7 @@ def main():
     p = sub.add_parser("mix")
     p.add_argument("playlist", nargs="?")
     p.add_argument("--size", type=int, default=80)
-    p.add_argument("--old-share", type=float, default=0.2)
+    p.add_argument("--old-share", type=float, default=0.1)
     p.add_argument("--dry", action="store_true")
     p.add_argument("--seed")
     p = sub.add_parser("artist")
