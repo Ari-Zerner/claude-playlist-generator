@@ -261,6 +261,7 @@ def import_history(folder):
     for fn in files:
         rows += [r for r in json.loads(read(fn)) if r.get("spotify_track_uri")
                  and r.get("master_metadata_track_name") and not r.get("incognito_mode")]
+    rows = drop_unattended(rows)
     end = max(datetime.datetime.fromisoformat(r["ts"].replace("Z", "+00:00")) for r in rows)
     tracks = {}
     for r in sorted(rows, key=lambda r: r["ts"]):
@@ -298,6 +299,31 @@ def import_history(folder):
     app._atomic_write(HISTORY_REPORT, history_report(out))
     print(f"Imported {len(rows)} plays of {len(tracks)} tracks, {out['first']} to {out['last']}, "
           f"from {len(files)} files: {HISTORY} and {HISTORY_REPORT}")
+
+
+def drop_unattended(rows):
+    """Leave out autoplay on one device that nobody touched for over 12 hours (a forgotten tab,
+    a guest): not the user's listening. Overnight sleep music runs 9-10 hours. Same rule as the
+    Soundprint page's dropUnattended."""
+    def t(r):
+        return datetime.datetime.fromisoformat(r["ts"].replace("Z", "+00:00")).timestamp()
+    rows = sorted(rows, key=lambda r: r["ts"])
+    out, run = [], []
+    def flush():
+        if run and t(run[-1]) - t(run[0]) <= 12 * 3600:
+            out.extend(run)
+        elif run:
+            print(f"Left out {len(run)} unattended plays, {run[0]['ts'][:16]} to {run[-1]['ts'][:16]} "
+                  f"on {run[0].get('platform')}")
+    for r in rows:
+        if (run and r.get("reason_start") == "trackdone" and r.get("platform") == run[-1].get("platform")
+                and t(r) - (r.get("ms_played") or 0) / 1000 - t(run[-1]) < 600):
+            run.append(r)
+        else:
+            flush()
+            run = [r]
+    flush()
+    return out
 
 
 def history_report(h):

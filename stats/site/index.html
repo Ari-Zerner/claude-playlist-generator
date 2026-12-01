@@ -206,7 +206,7 @@ async function readFiles(files){
       if (r.ts !== undefined) { // extended streaming history
         const artist = r.master_metadata_album_artist_name, track = r.master_metadata_track_name;
         if (!artist || !track) continue;
-        rows.push({t: Date.parse(r.ts), ms: r.ms_played || 0, a: artist, n: track, sk: r.skipped === true || r.reason_end === "fwdbtn", sh: !!r.shuffle, ext: 1});
+        rows.push({t: Date.parse(r.ts), ms: r.ms_played || 0, a: artist, n: track, sk: r.skipped === true || r.reason_end === "fwdbtn", sh: !!r.shuffle, ext: 1, rs: r.reason_start, pf: r.platform});
       } else if (r.endTime !== undefined && r.artistName !== undefined) { // account data (past year)
         if (!r.trackName || r.artistName === "Unknown Artist") continue;
         rows.push({t: Date.parse(r.endTime.replace(" ", "T") + "Z") - (r.msPlayed || 0), ms: r.msPlayed || 0, a: r.artistName, n: r.trackName});
@@ -222,7 +222,20 @@ async function readFiles(files){
 }
 const dayKey = t => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 function topBy(rows, keyf, n){ const m = new Map(); for (const r of rows) { const k = keyf(r); const e = m.get(k) || m.set(k, {ms: 0, p: 0}).get(k); e.ms += r.ms; if (r.ms >= 30000) e.p++; } return [...m].sort((a, b) => b[1].ms - a[1].ms).slice(0, n); }
+// Unattended runs: autoplay on one device that nobody touched for over 12 hours (a forgotten
+// tab, a guest), which isn't really the user's listening. Overnight sleep music runs 9-10 h.
+function dropUnattended(rows){
+  const keep = new Array(rows.length).fill(true); let start = 0;
+  const flush = end => { if (rows[end - 1].t - rows[start].t > 12 * 36e5) for (let k = start; k < end; k++) keep[k] = false; };
+  for (let i = 1; i <= rows.length; i++) {
+    const r = rows[i], p = rows[i - 1];
+    if (i < rows.length && r.ext && r.rs === "trackdone" && r.pf === p.pf && r.t - r.ms - p.t < 10 * 6e4) continue;
+    flush(i); start = i;
+  }
+  return rows.filter((_, i) => keep[i]);
+}
 function profileFromExport(rows, name){
+  rows = dropUnattended(rows);
   // Start where the history really starts: drop stray plays before the last gap of 6+ months
   // with no listening at all (e.g. a couple of plays in 2012, then nothing until 2019).
   for (let i = rows.length - 1; i > 0; i--) if (rows[i].t - rows[i - 1].t > 182 * 864e5) { rows = rows.slice(i); break; }
