@@ -1256,6 +1256,7 @@ def do_mix(name, size=80, old_share=0.1, dry=False, seed=None):
 
     plays = _play_scores()
     skips = _skip_scores(meta.get("spotify_id"), today)
+    history = _history()
     benched = [it for it in items if skips[it["uri"]] >= MIX_SKIP_DROP]
     items = [it for it in items if skips[it["uri"]] < MIX_SKIP_DROP]
     for it in benched:
@@ -1264,6 +1265,7 @@ def do_mix(name, size=80, old_share=0.1, dry=False, seed=None):
         p = plays.get(it["key"], {})
         it["short"], it["medium"], it["long"] = p.get("short", 0), p.get("medium", 0), p.get("long", 0)
         it["recent"] = p.get("recent", 0)
+        it["hist"] = history.get(it["key"])
 
     # Core: added in the last few months, or on repeat right now.
     n_old = round(size * old_share)
@@ -1283,7 +1285,8 @@ def do_mix(name, size=80, old_share=0.1, dry=False, seed=None):
     rest = [it for it in core_pool if it not in newest]
     def skip_factor(it):
         return 0.5 ** skips[it["uri"]]
-    core = newest + _weighted_sample(rest, lambda it: core_weight(it) ** 2 * skip_factor(it),
+    core = newest + _weighted_sample(rest, lambda it: core_weight(it) ** 2 * skip_factor(it)
+                                     * _history_factor(it["hist"]),
                                      size - n_old - len(newest), rng)
 
     # Old favourites: long-loved tracks, plus older ones by artists still in favour.
@@ -1296,13 +1299,16 @@ def do_mix(name, size=80, old_share=0.1, dry=False, seed=None):
             for a in it["artists"]:
                 artist_score[a] += 0.5 ** (it["age"] / 365)
     top_artist = max(artist_score.values(), default=1)
+    top_life = max((it["hist"]["life"] for it in items if it["hist"]), default=1) or 1
     old_pool = [it for it in items if it["uri"] not in picked
                 and it["age"] is not None and it["age"] >= MIX_OLD_DAYS]
 
     def old_weight(it):
-        w = (0.5 + 3 * it["long"] + 2 * it["medium"]
+        life = (it["hist"]["life"] / top_life) ** 0.5 if it["hist"] else 0
+        w = (0.5 + 3 * it["long"] + 2 * it["medium"] + 3 * life
              + 2 * max((artist_score[a] for a in it["artists"]), default=0) / top_artist)
-        return w * (0.1 if it["uri"] in recent_old else 1) * skip_factor(it)
+        return (w * (0.1 if it["uri"] in recent_old else 1) * skip_factor(it)
+                * _history_factor(it["hist"]))
     old = _weighted_sample(old_pool, old_weight, n_old, rng)
 
     mix = _spread_artists(core + old, rng)
@@ -1362,6 +1368,25 @@ def _skip_scores(mix_id, today):
             w = 0.5 ** (age / MIX_SKIP_HALF_LIFE)
             scores[row["uri"]] += w * ((1 if here else 0.5) if row.get("skipped") else -0.5)
     return collections.Counter({u: v for u, v in scores.items() if v > 0})
+
+
+def _history():
+    """{(artist, title core): stats} from `stats/playlog.py import-history`; empty without one."""
+    path = os.path.join(ROOT, "stats", "data", "history.json")
+    if not os.path.exists(path):
+        return {}
+    with open(path) as f:
+        return {tuple(k.split("\t", 1)): v for k, v in json.load(f)["tracks"].items()}
+
+
+def _history_factor(h):
+    """Lifetime skips pull a track down (a track skipped every time keeps a quarter of its
+    chance); being picked deliberately lately lifts it (up to 1.6x). Needs 4+ plays to judge."""
+    if not h:
+        return 1.0
+    plays = h["listens"] + h["skips"]
+    skip = (h["skips"] / plays) if plays >= 4 else 0
+    return (1 - 0.75 * skip) * (1 + 0.15 * min(h["deliberate_90"], 4))
 
 
 def _split_raw(line):

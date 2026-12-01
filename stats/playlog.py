@@ -4,6 +4,11 @@
   python3 stats/playlog.py poll           # fetch new plays into stats/data/plays.jsonl
                                           # and rewrite taste/Plays.md
   python3 stats/playlog.py report [DAYS]  # print the report (default 7 days)
+  python3 stats/playlog.py import-history ZIP|DIR
+                                          # summarise Spotify's extended streaming history
+                                          # (my_spotify_data.zip, or a folder of its
+                                          # Streaming_History_Audio_*.json files) into
+                                          # stats/data/history.json and taste/History.md
 
 Spotify's recently-played endpoint keeps only the last 50 plays (a play counts after ~30 s),
 so `poll` must run at least every couple of hours; a timer runs it hourly. Each play is
@@ -228,11 +233,112 @@ def watch_section(days):
     return out
 
 
+HISTORY = os.path.join(DATA, "history.json")
+HISTORY_REPORT = os.path.join(app.ROOT, "taste", "History.md")
+DELIBERATE_STARTS = {"clickrow", "playbtn", "backbtn"}  # chosen, not just next in line
+
+
+def import_history(folder):
+    """Per-track lifetime stats from Spotify's extended streaming history export.
+
+    A listen is a play that ran to its end (reason_end trackdone); a skip is one ended by the
+    next button inside its first minute, or flagged skipped; a deliberate start is one the
+    user picked (clicked the row, pressed play, or went back to replay it)."""
+    import fnmatch, glob, zipfile
+    pattern = "Streaming_History_Audio_*.json"
+    if zipfile.is_zipfile(folder):
+        z = zipfile.ZipFile(folder)
+        files = sorted(n for n in z.namelist() if fnmatch.fnmatch(os.path.basename(n), pattern))
+        read = z.read
+    else:
+        files = sorted(glob.glob(os.path.join(folder, "**", pattern), recursive=True))
+        def read(fn):
+            with open(fn, "rb") as f:
+                return f.read()
+    if not files:
+        raise app.ToolError(f"No {pattern} files in {folder}")
+    rows = []
+    for fn in files:
+        rows += [r for r in json.loads(read(fn)) if r.get("spotify_track_uri")
+                 and r.get("master_metadata_track_name") and not r.get("incognito_mode")]
+    end = max(datetime.datetime.fromisoformat(r["ts"].replace("Z", "+00:00")) for r in rows)
+    tracks = {}
+    for r in sorted(rows, key=lambda r: r["ts"]):
+        artist, title = r["master_metadata_album_artist_name"] or "", r["master_metadata_track_name"]
+        key = "\t".join(app._mix_key([artist], title))
+        t = tracks.setdefault(key, {"line": f"{artist} - {title}", "uri": r["spotify_track_uri"],
+                                    "listens": 0, "skips": 0, "deliberate": 0, "replays": 0,
+                                    "life": 0.0, "listens_90": 0, "skips_90": 0,
+                                    "deliberate_90": 0, "first": r["ts"][:10]})
+        when = datetime.datetime.fromisoformat(r["ts"].replace("Z", "+00:00"))
+        age = (end - when).days
+        recent = age <= 90
+        listened = r.get("reason_end") == "trackdone"
+        skipped = bool(r.get("skipped")) or (r.get("reason_end") == "fwdbtn"
+                                              and (r.get("ms_played") or 0) < 60000)
+        chosen = r.get("reason_start") in DELIBERATE_STARTS
+        if listened:
+            t["listens"] += 1
+            t["life"] += 0.5 ** (age / 365)
+            t["listens_90"] += recent
+        if skipped:
+            t["skips"] += 1
+            t["skips_90"] += recent
+        if chosen:
+            t["deliberate"] += 1
+            t["deliberate_90"] += recent
+            t["replays"] += r.get("reason_start") == "backbtn"
+        t["last"] = r["ts"][:10]
+    for t in tracks.values():
+        t["life"] = round(t["life"], 3)
+    out = {"imported": datetime.date.today().isoformat(), "first": min(r["ts"] for r in rows)[:10],
+           "last": end.date().isoformat(), "plays": len(rows), "tracks": tracks}
+    os.makedirs(DATA, exist_ok=True)
+    app._atomic_write(HISTORY, json.dumps(out, separators=(",", ":")) + "\n")
+    app._atomic_write(HISTORY_REPORT, history_report(out))
+    print(f"Imported {len(rows)} plays of {len(tracks)} tracks, {out['first']} to {out['last']}, "
+          f"from {len(files)} files: {HISTORY} and {HISTORY_REPORT}")
+
+
+def history_report(h):
+    ts = list(h["tracks"].values())
+    artists = collections.defaultdict(lambda: collections.Counter())
+    for t in ts:
+        a = t["line"].split(" - ", 1)[0]
+        artists[a]["listens"] += t["listens"]
+        artists[a]["life"] += t["life"]
+    def tline(t):
+        return f"- {t['line']}  ({t['listens']} listens, {t['skips']} skips, last {t['last']})"
+    out = ["# Lifetime listening", "",
+           f"From Spotify's extended streaming history, {h['first']} to {h['last']} "
+           f"({h['plays']} plays; imported {h['imported']}). Rebuilt by "
+           "`stats/playlog.py import-history`. A listen ran to the end; a skip was the next "
+           "button inside the first minute. Weighted lists count a listen half as much per "
+           "year back.", "",
+           "## Most played now (weighted to recent years)", ""]
+    out += [tline(t) for t in sorted(ts, key=lambda t: -t["life"])[:60]]
+    out += ["", "## Most played ever", ""]
+    out += [tline(t) for t in sorted(ts, key=lambda t: -t["listens"])[:40]]
+    out += ["", "## Top artists (weighted to recent years)", ""]
+    out += [f"- {a}  ({c['listens']} listens)" for a, c in
+            sorted(artists.items(), key=lambda kv: -kv[1]["life"])[:50]]
+    out += ["", "## Picked again and again (last 90 days)", ""]
+    out += [f"- {t['line']}  ({t['deliberate_90']} times picked)"
+            for t in sorted(ts, key=lambda t: -t["deliberate_90"])[:30] if t["deliberate_90"] > 1]
+    out += ["", "## Most skipped (5+ plays)", ""]
+    out += [f"- {t['line']}  ({t['skips']} of {t['skips'] + t['listens']})"
+            for t in sorted((t for t in ts if t["skips"] + t["listens"] >= 5),
+                            key=lambda t: -t["skips"] / (t["skips"] + t["listens"]))[:30]]
+    return "\n".join(out) + "\n"
+
+
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "report"
     try:
         if cmd == "poll":
             poll()
+        elif cmd == "import-history" and len(sys.argv) > 2:
+            import_history(sys.argv[2])
         elif cmd == "report":
             print(report(int(sys.argv[2]) if len(sys.argv) > 2 else 7))
         else:

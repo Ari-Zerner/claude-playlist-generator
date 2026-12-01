@@ -62,6 +62,11 @@ The taste playlist is optional. Without one (`TASTE_PLAYLIST` unset), `taste/` h
   by `stats/playlog.py poll`, run hourly where it is scheduled (raw log `stats/data/plays.jsonl`,
   untracked). Deliberate plays and "on repeat" say more than
   algorithm plays; algorithm tracks the user keeps playing but hasn't saved are leads.
+- `taste/History.md` — lifetime listening from Spotify's extended streaming history (optional:
+  the user requests it under Account > Privacy, it arrives in days to weeks as
+  `my_spotify_data.zip`; import with `python3 stats/playlog.py import-history ZIP`). Most played
+  now and ever, top artists, tracks picked again and again lately, and the most skipped. Grep it
+  to see how much the user really played a song, and leave out what they always skip.
 - `taste/Hits.md` — for each playlist made here, which tracks the user later added to
   the taste playlist. Hits are the best evidence of which kinds of suggestion land, so favour
   more like them. "Not picked up" is weak evidence; it is not a removal.
@@ -107,6 +112,9 @@ day to day, shuffled so no artist plays twice in a row. `--dry` previews; `--siz
 later mixes**. **Skips count against a track**, from `stats/playwatch.py`'s log: each
 net skip (1 in the mix, 0.5 elsewhere, minus 0.5 per listen to the end, fading over 21 days)
 halves its chance; a skipped newest track loses its guaranteed place; a net 3 sits it out.
+With an imported streaming history (`stats/data/history.json`), lifetime skips pull a track
+down (always skipped: a quarter of the chance), tracks picked deliberately in the last 90 days
+of it get up to 1.6x, and old favourites are drawn from real lifetime play counts.
 `Playlist.txt` is overwritten each run, so don't hand-edit a mix.
 Run `mix` daily (cron or a timer) for a self-refreshing mix. If `scripts/BOX.md` exists, it
 says how this checkout schedules its jobs.
