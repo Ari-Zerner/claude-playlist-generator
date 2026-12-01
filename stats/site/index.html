@@ -244,7 +244,7 @@ function profileFromExport(rows, name){
   const seq = []; const fd = new Date(first), ld = new Date(last);
   for (let y = fd.getFullYear(), m = fd.getMonth(); y < ld.getFullYear() || (y === ld.getFullYear() && m <= ld.getMonth()); m++ ) { if (m > 11) { m = 0; y++; if (y > ld.getFullYear() || (y === ld.getFullYear() && m > ld.getMonth())) break; } const k = y + "-" + String(m + 1).padStart(2, "0"); seq.push([k, Math.round((months.get(k) || 0) / 60000)]); }
   const newByYear = new Map(); for (const y of firstHeard.values()) newByYear.set(y, (newByYear.get(y) || 0) + 1);
-  const years = [...yearMs.keys()].sort().map(y => { const [ta, tam] = [...yearArt.get(y)].sort((a, b) => b[1] - a[1])[0]; const [tt] = [...yearTrk.get(y)].sort((a, b) => b[1] - a[1])[0];
+  const years = [...yearMs.keys()].sort().filter(y => yearMs.get(y) >= 36e5).map(y => { const [ta, tam] = [...yearArt.get(y)].sort((a, b) => b[1] - a[1])[0]; const [tt] = [...yearTrk.get(y)].sort((a, b) => b[1] - a[1])[0];
     return [y, ta, Math.round(tam / 60000), Math.round(yearMs.get(y) / 60000), tt, newByYear.get(y) || 0]; });
   // longest streak of consecutive days
   const dkeys = [...days.keys()].sort(); let best = 0, cur = 0, prev = null, bestEnd = null;
