@@ -1,6 +1,6 @@
 // Build a Soundprint profile from Spotify's extended streaming history, with the page's own
 // profileFromExport (read out of site/index.html, so the two never drift), and print its share
-// link. Usage: TZ=<your zone> node stats/export_profile.mjs NAME DIR_OF_JSON_FILES
+// link (with the library sections of stats/data/profile.json, if present). Usage: TZ=<your zone> node stats/export_profile.mjs NAME DIR_OF_JSON_FILES
 // Writes stats/data/profile-export.json and stats/data/share-link-export.txt.
 import fs from "node:fs"; import path from "node:path"; import vm from "node:vm";
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -24,6 +24,14 @@ rows.sort((x, y) => x.t - y.t);
 const seen = new Set(), uniq = [];
 for (const r of rows) { const k = Math.round(r.t / 60000) + "|" + r.n + "|" + r.a; if (!seen.has(k)) { seen.add(k); uniq.push(r); } }
 const p = ctx.api.profileFromExport(uniq, name);
+// One page: add the library sections (genres, release years, mainstream meter) from
+// build_profile.py's API profile, when there is one.
+const libPath = path.join(here, "data", "profile.json");
+if (fs.existsSync(libPath)) {
+  const lib = JSON.parse(fs.readFileSync(libPath, "utf8"));
+  for (const k of ["genres", "eras", "popHist"]) if (lib[k]) p[k] = lib[k];
+  for (const k of ["lib", "pop", "genres"]) if (lib.stats?.[k] != null) p.stats[k] = lib.stats[k];
+}
 const appUrl = process.env.STATS_APP_URL || "https://app.arizerner.com/soundprint/";
 const link = appUrl + "#s=" + await ctx.api.encodeProfile(ctx.api.shareable(p));
 fs.writeFileSync(path.join(here, "data", "profile-export.json"), JSON.stringify(p));
