@@ -22,7 +22,8 @@ with sync_playwright() as pw:
         ctx.grant_permissions(["clipboard-read", "clipboard-write"])
         pg = ctx.new_page(); errs = []
         pg.on("pageerror", lambda e: errs.append(str(e)))
-        pg.on("console", lambda m: m.type == "error" and errs.append(m.text))
+        # A static server has no api/save: Share falls back to a long link, so that 501 is expected.
+        pg.on("console", lambda m: m.type == "error" and "/api/save" not in (m.location or {}).get("url", "") and errs.append(m.text))
         pg.goto(base)
         check(pg.locator("#drop").is_visible(), f"[{scheme}] landing shows the drop zone")
         # broken link

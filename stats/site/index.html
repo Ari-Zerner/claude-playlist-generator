@@ -126,7 +126,7 @@ input[type=text]{font:inherit;padding:8px 12px;border-radius:10px;border:1px sol
     <span id="topActions"></span>
   </header>
   <main id="app"></main>
-  <div class="foot">Soundprint runs in your browser. Your listening data never leaves your device unless you share a link.</div>
+  <div class="foot">Soundprint reads your Spotify data in your browser; the file never leaves your device. Tapping Share saves only the summary shown on the page, so the short link can show it to friends.</div>
 </div>
 <div id="tip" role="status"></div>
 <div class="toast" id="toast"></div>
@@ -167,7 +167,24 @@ function shareable(p){
   if (q.terms) for (const k in q.terms) { q.terms[k].a = cut(q.terms[k].a, 30); q.terms[k].t = cut(q.terms[k].t, 30); }
   return q;
 }
-async function shareLink(p){ return location.origin + location.pathname + "#s=" + await encodeProfile(shareable(p)); }
+// Short links (/s/<id>) need the optional save endpoint (api/save); without it, the link carries the whole profile.
+function shortId(){ return (location.pathname.match(/\/s\/([A-Za-z0-9]{6,16})\/?$/) || [])[1] || null; }
+function base(){ return location.pathname.replace(/s\/[A-Za-z0-9]{6,16}\/?$/, "").replace(/[^/]*$/, ""); }
+async function shareLink(p, s){
+  s = s || await encodeProfile(shareable(p));
+  if (location.protocol.startsWith("http")) try {
+    const r = await fetch(base() + "api/save", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({s})});
+    if (r.ok) { const {id} = await r.json(); if (/^[A-Za-z0-9]+$/.test(id)) return location.origin + base() + "s/" + id; }
+  } catch {}
+  return location.origin + base() + "#s=" + s;
+}
+const shortCache = new Map();
+async function sharedParam(hash){
+  if (hash.get("s")) return hash.get("s");
+  const id = shortId(); if (!id) return null;
+  if (!shortCache.has(id)) { const r = await fetch(base() + "api/get?id=" + id); if (!r.ok) throw new Error("not found"); shortCache.set(id, (await r.text()).trim()); }
+  return shortCache.get(id);
+}
 
 // ---------- reading a Spotify data export ----------
 async function unzip(file, want){
@@ -498,12 +515,14 @@ function landing(err){
 function loadMine(){ try { return JSON.parse(localStorage.getItem(MINE_KEY)); } catch { return null; } }
 
 // ---------- routing ----------
-let current = null;
+let current = null, currentS = null;
 async function route(){
   const app = $("#app"); const actions = $("#topActions"); actions.innerHTML = ""; hideTip(); scrollTo(0, 0);
   const hash = new URLSearchParams(location.hash.slice(1));
-  if (hash.get("s")) {
-    let them; try { them = await decodeProfile(hash.get("s")); } catch { app.innerHTML = landing("That share link is damaged or incomplete. Ask for it again?"); wireLanding(); return; }
+  let s = null; try { s = await sharedParam(hash); } catch { app.innerHTML = landing("That share link wasn't found. Ask for it again?"); wireLanding(); return; }
+  currentS = s;
+  if (s) {
+    let them; try { them = await decodeProfile(s); } catch { app.innerHTML = landing("That share link is damaged or incomplete. Ask for it again?"); wireLanding(); return; }
     const mine = loadMine(); current = them;
     if (hash.get("c") === "1" && mine) { app.innerHTML = compare(mine, them); actions.innerHTML = `<button class="btn small" data-go="back">Back to ${esc(them.name)}</button>`; return; }
     const isMine = mine && mine.name === them.name && mine.gen === them.gen;
@@ -530,6 +549,7 @@ async function load(files){
     const p = profileFromExport(rows, name);
     localStorage.setItem(MINE_KEY, JSON.stringify(p));
     const pending = sessionStorage.getItem("soundprint.compareTo");
+    if (shortId()) history.replaceState(null, "", base());
     if (pending) { sessionStorage.removeItem("soundprint.compareTo"); location.hash = "s=" + pending + "&c=1"; }
     else location.hash = "view=mine";
   } catch (e) { $("#app").innerHTML = landing(e.message || String(e)); wireLanding(); }
@@ -538,16 +558,17 @@ document.addEventListener("click", async e => {
   const b = e.target.closest("[data-go]"); if (!b) return; const go = b.dataset.go; const hash = new URLSearchParams(location.hash.slice(1));
   if (go === "mine") location.hash = "view=mine";
   else if (go === "forget") { localStorage.removeItem(MINE_KEY); route(); }
-  else if (go === "home") { if (hash.get("s")) sessionStorage.setItem("soundprint.compareTo", hash.get("s")); location.hash = ""; route(); }
-  else if (go === "compare") location.hash = "s=" + hash.get("s") + "&c=1";
-  else if (go === "back") location.hash = "s=" + hash.get("s");
+  else if (go === "home") { if (currentS) sessionStorage.setItem("soundprint.compareTo", currentS); history.pushState(null, "", base()); route(); }
+  else if (go === "compare") location.hash = (hash.get("s") ? "s=" + hash.get("s") + "&" : "") + "c=1";
+  else if (go === "back") location.hash = hash.get("s") ? "s=" + hash.get("s") : "";
   else if (go === "share" && current) {
-    const url = hash.get("s") && !hash.get("c") ? location.href : await shareLink(current);
+    const viewing = currentS && !hash.get("c");
+    const url = viewing && shortId() ? location.origin + location.pathname : await shareLink(current, viewing ? currentS : null);
     if (navigator.share) { try { await navigator.share({title: current.name + "'s Soundprint", url}); return; } catch (err) { if (err.name === "AbortError") return; } }
     try { await navigator.clipboard.writeText(url); toast("Link copied. Send it to a friend."); } catch { prompt("Copy this link:", url); }
   }
 });
-$("#home").addEventListener("click", e => { e.preventDefault(); history.pushState(null, "", location.pathname); route(); });
+$("#home").addEventListener("click", e => { e.preventDefault(); history.pushState(null, "", base()); route(); });
 addEventListener("hashchange", route);
 route();
 </script>
