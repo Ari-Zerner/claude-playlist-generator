@@ -223,6 +223,9 @@ async function readFiles(files){
 const dayKey = t => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
 function topBy(rows, keyf, n){ const m = new Map(); for (const r of rows) { const k = keyf(r); const e = m.get(k) || m.set(k, {ms: 0, p: 0}).get(k); e.ms += r.ms; if (r.ms >= 30000) e.p++; } return [...m].sort((a, b) => b[1].ms - a[1].ms).slice(0, n); }
 function profileFromExport(rows, name){
+  // Start where the history really starts: drop stray plays before the last gap of 6+ months
+  // with no listening at all (e.g. a couple of plays in 2012, then nothing until 2019).
+  for (let i = rows.length - 1; i > 0; i--) if (rows[i].t - rows[i - 1].t > 182 * 864e5) { rows = rows.slice(i); break; }
   const last = rows[rows.length - 1].t, first = rows[0].t;
   const totalMs = rows.reduce((s, r) => s + r.ms, 0);
   const plays = rows.filter(r => r.ms >= 30000).length;
