@@ -71,10 +71,17 @@ def playlist_info(pid, state):
     return info
 
 
+def ctx_uri(ctx):
+    """A play context's URI without the "?sessionId=...&mode=enhanced" Spotify appends in
+    smart-shuffle (seen from 2026-12-06), so playlist IDs parse and contexts compare."""
+    uri = (ctx or {}).get("uri")
+    return uri.split("?", 1)[0] if uri else uri
+
+
 def classify(track_uri, ctx, state, seen):
     if not ctx:
         return "unknown", None
-    kind, uri = ctx.get("type"), ctx.get("uri") or ""
+    kind, uri = ctx.get("type"), ctx_uri(ctx) or ""
     if kind in ("album", "artist", "collection"):
         return "picked", kind
     if kind != "playlist":
@@ -107,7 +114,7 @@ def poll():
         new.append({"played_at": p["played_at"], "uri": t["uri"], "name": t.get("name"),
                     "artists": [a["name"] for a in t.get("artists", [])],
                     "ms": t.get("duration_ms"),
-                    "context": (p.get("context") or {}).get("uri"),
+                    "context": ctx_uri(p.get("context")),
                     "source": source, "where": where})
     if new:
         with open(PLAYS, "a") as f:

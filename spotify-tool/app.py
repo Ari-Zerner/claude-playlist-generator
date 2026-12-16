@@ -161,12 +161,17 @@ def refresh_token(token):
 
 
 def api(method, path, **kwargs):
-    """Call the Spotify API, waiting out short rate limits."""
+    """Call the Spotify API, waiting out short rate limits and, for reads, server errors."""
     url = path if path.startswith("http") else SPOTIFY_API + path
-    for _ in range(5):
+    for attempt in range(5):
         resp = requests.request(
             method, url, headers={"Authorization": f"Bearer {get_access_token()}"},
             timeout=30, **kwargs)
+        if resp.status_code >= 500 and method == "GET" and attempt < 4:
+            # Spotify's 502/503s are usually momentary. Only reads are retried: a
+            # write that errored may still have gone through.
+            time.sleep(2 ** attempt * 3)
+            continue
         if resp.status_code != 429:
             return resp
         wait = float(resp.headers.get("Retry-After", 2))
@@ -1364,7 +1369,7 @@ def _skip_scores(mix_id, today):
                 age = (today - datetime.date.fromisoformat(row["started"][:10])).days
             except (ValueError, KeyError):
                 continue
-            here = row.get("context") == f"spotify:playlist:{mix_id}"
+            here = (row.get("context") or "").split("?", 1)[0] == f"spotify:playlist:{mix_id}"
             w = 0.5 ** (age / MIX_SKIP_HALF_LIFE)
             scores[row["uri"]] += w * ((1 if here else 0.5) if row.get("skipped") else -0.5)
     return collections.Counter({u: v for u, v in scores.items() if v > 0})

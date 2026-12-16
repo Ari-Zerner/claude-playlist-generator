@@ -43,7 +43,7 @@ def snapshot(p):
             "artists": [a["name"] for a in t.get("artists", [])],
             "ms": t.get("duration_ms"), "progress": p.get("progress_ms") or 0,
             "playing": p.get("is_playing", False),
-            "context": (p.get("context") or {}).get("uri"),
+            "context": ((p.get("context") or {}).get("uri") or "").split("?", 1)[0] or None,
             "shuffle": p.get("shuffle_state"), "smart_shuffle": p.get("smart_shuffle"),
             "repeat": p.get("repeat_state"),
             "device": (p.get("device") or {}).get("type")}
