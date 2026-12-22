@@ -97,7 +97,9 @@ people who like X also play. Use it to widen a draft, especially for niche genre
 Results already in the taste playlist are marked, so the unmarked ones are the discoveries.
 Treat the output as leads to judge against the brief, not as a list to paste in. For music
 released recently, search the web. `similar` and `tag` need `LASTFM_API_KEY` in
-`spotify-tool/.env`; if it is missing, say so and carry on without. `artist` needs only Spotify.
+`spotify-tool/.env`; if it is missing, say so and carry on without. Since 2026-12 Last.fm answers
+"Pro Required" for the tag lookups these use, so they may fail even with a key: carry on
+without them (see `.claude/skills/more-like-this` for working from listening data instead). `artist` needs only Spotify.
 
 ## Mix playlists (rebuilt from the taste playlist)
 
